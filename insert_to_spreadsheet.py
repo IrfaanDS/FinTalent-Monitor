@@ -21,11 +21,27 @@ PLATFORM_NAME = "fintalent"
 # Initialize LLM API clients
 openai_client = None
 gemini_model = None
+is_groq = False
+groq_model = "llama-3.1-70b-versatile"
 
-if os.getenv("OPENAI_API_KEY"):
+if os.getenv("GROQ_API_KEY"):
+    try:
+        from openai import OpenAI
+        openai_client = OpenAI(
+            api_key=os.getenv("GROQ_API_KEY"),
+            base_url="https://api.groq.com/openai/v1"
+        )
+        is_groq = True
+        groq_model = os.getenv("GROQ_MODEL", "llama-3.1-70b-versatile")
+        print(f"✅ Initialized Groq client with model: {groq_model}")
+    except Exception as e:
+        print(f"Warning: Failed to initialize Groq client: {e}")
+
+elif os.getenv("OPENAI_API_KEY"):
     try:
         from openai import OpenAI
         openai_client = OpenAI()
+        print("✅ Initialized OpenAI client.")
     except Exception as e:
         print(f"Warning: Failed to import/initialize openai: {e}")
 
@@ -34,12 +50,13 @@ elif os.getenv("GEMINI_API_KEY"):
         import google.generativeai as genai
         genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
         gemini_model = genai.GenerativeModel('gemini-1.5-flash')
+        print("✅ Initialized Gemini client.")
     except Exception as e:
         print(f"Warning: Failed to import/initialize google-generativeai: {e}")
 
 # If no API key is found, notify
 if not openai_client and not gemini_model:
-    print("⚠️ No LLM credentials found (set GEMINI_API_KEY or OPENAI_API_KEY in .env). Run will use programmatic mapping fallbacks.")
+    print("⚠️ No LLM credentials found (set GROQ_API_KEY, GEMINI_API_KEY, or OPENAI_API_KEY in .env). Run will use programmatic mapping fallbacks.")
 
 
 def make_llm_call(prompt: str) -> dict:
@@ -59,21 +76,25 @@ def make_llm_call(prompt: str) -> dict:
         "industry_secondary": ""
     }
 
-    # Use OpenAI if key available
+    # Use OpenAI or Groq if client available
     if openai_client:
         try:
+            model_name = groq_model if is_groq else "gpt-4o-mini"
             response = openai_client.chat.completions.create(
-                model="gpt-4o-mini",
+                model=model_name,
                 messages=[
                     {"role": "system", "content": "You are a data extraction assistant. Return raw JSON matching the requested schema. No formatting markdown like ```json."},
                     {"role": "user", "content": prompt}
                 ],
-                response_format={"type": "json_object"},
+                response_format={"type": "json_object"} if not is_groq else None,
                 temperature=0.1
             )
-            return json.loads(response.choices[0].message.content.strip())
+            content = response.choices[0].message.content.strip()
+            # Clean markdown formatting if returned
+            content = re.sub(r'^```json\s*|```$', '', content, flags=re.MULTILINE | re.IGNORECASE).strip()
+            return json.loads(content)
         except Exception as e:
-            print(f"  LLM Error (OpenAI): {e}")
+            print(f"  LLM Error (OpenAI/Groq): {e}")
             return default_response
 
     # Use Gemini if key available
@@ -83,7 +104,9 @@ def make_llm_call(prompt: str) -> dict:
                 prompt,
                 generation_config={"response_mime_type": "application/json"}
             )
-            return json.loads(response.text.strip())
+            content = response.text.strip()
+            content = re.sub(r'^```json\s*|```$', '', content, flags=re.MULTILINE | re.IGNORECASE).strip()
+            return json.loads(content)
         except Exception as e:
             print(f"  LLM Error (Gemini): {e}")
             return default_response
