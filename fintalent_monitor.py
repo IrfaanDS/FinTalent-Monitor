@@ -1299,13 +1299,6 @@ def main():
                         emailed = send_notification(project)
                         if not TEST_MODE:
                             insert_project(project, emailed=emailed)
-                            # Run spreadsheet insertion subprocess
-                            try:
-                                import subprocess
-                                subprocess.run([sys.executable, "insert_to_spreadsheet.py"], capture_output=True)
-                                print("  📊 Triggered spreadsheet insertion pipeline.")
-                            except Exception as e:
-                                print(f"  ⚠️ Failed to trigger spreadsheet insertion: {e}")
                         seen_ids.add(project["id"])
                 else:
                     print("⏳ No new projects detected.")
